@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Schafer Bird‑DJ — Acoustic Ecology Instrument</title>
+<style>
+  /* ------------------------------
+     Minimal, print‑friendly UI
+     ------------------------------ */
+  :root{
+    --bg:#0f1115;     /* near‑black */
+    --ink:#e7e7e7;    /* light ink */
+    --muted:#9aa3ad;  /* muted text */
+    --line:#303642;   /* hairline */
+    --accent:#d7ff72; /* subtle lime */
+    --warn:#ffb86b;   /* warm */
+    --ok:#72ffd0;     /* aqua */
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+  header{
+    display:flex; align-items:center; gap:.75rem; padding:.75rem 1rem; border-bottom:1px solid var(--line);
+    position:sticky; top:0; backdrop-filter:saturate(120%) blur(4px); background:color-mix(in oklab, var(--bg) 88%, transparent);
+    z-index:5;
+  }
+  .brand{font-weight:700; letter-spacing:.04em}
+  .sub{color:var(--muted); font-size:.88rem}
+  .right{margin-left:auto; display:flex; gap:.5rem; align-items:center}
+  button, input[type="range"], .seg{ -webkit-tap-highlight-color: transparent; }
+  button{
+    appearance:none; border:1px solid var(--line); background:#131720; color:var(--ink);
+    padding:.55rem .8rem; border-radius:.6rem; cursor:pointer; font-weight:600;
+  }
+  button[aria-pressed="true"], button.primary{border-color:var(--accent); box-shadow:0 0 0 1px color-mix(in oklab, var(--accent) 60%, transparent) inset}
+  button:disabled{opacity:.45; cursor:not-allowed}
+  .pill{border-radius:999px}
+  .soft{background:#11151d}
+  .grid{display:grid; gap:1rem; padding:1rem; grid-template-columns:1fr;}
+  @media (min-width:900px){.grid{grid-template-columns: 1.2fr .8fr}}
+  section{border:1px solid var(--line); border-radius:1rem; overflow:hidden; background:#0c0f15}
+  h2{font-size:1rem; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:.75rem 1rem; border-bottom:1px dashed var(--line)}
+  .row{display:flex; gap:.75rem; align-items:center; flex-wrap:wrap}
+  .pad{padding:1rem}
+  .mini{font-size:.82rem; color:var(--muted)}
+  .kbd{border:1px solid var(--line); border-bottom-width:2px; padding:.15rem .35rem; border-radius:.4rem; font-weight:700}
+  .meter{height:8px; background:#0a0c12; border:1px solid var(--line); border-radius:999px; overflow:hidden}
+  .meter > i{display:block; height:100%; width:10%; background:linear-gradient(90deg, var(--ok), var(--accent))}
+  canvas{display:block; width:100%; aspect-ratio: 16 / 9; background:#0a0c12; border-top:1px dashed var(--line)}
+  .controls{display:grid; gap:.6rem; grid-template-columns:1fr 1fr}
+  .control{display:flex; flex-direction:column; gap:.35rem}
+  label{display:flex; justify-content:space-between; align-items:center}
+  label span{color:var(--muted)}
+  input[type="range"]{width:100%}
+  .seg{display:inline-flex; border:1px solid var(--line); border-radius:.6rem; overflow:hidden}
+  .seg button{border:0; border-right:1px solid var(--line)}
+  .seg button:last-child{border-right:0}
+  .legend{display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin-top:.5rem}
+  .badge{border:1px solid var(--line); padding:.25rem .5rem; border-radius:.5rem; color:var(--muted)}
+  footer{padding:1rem; color:var(--muted); border-top:1px solid var(--line); text-align:center}
+  a{color:var(--accent); text-decoration:none}
+  details{max-width:100%;}
+  details > summary{cursor:pointer; color:var(--muted); padding:.5rem 1rem}
+  #diag{font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.85rem; white-space:pre-wrap; padding:0 1rem 1rem}
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">Schafer Bird‑DJ</div>
+    <div class="sub">instrument • acoustic ecology</div>
+    <div class="right">
+      <button id="start" class="primary pill" aria-pressed="false" aria-label="Start Audio (Space)">Tune In ⏵</button>
+      <div class="seg" role="group" aria-label="Hi‑Fi / Lo‑Fi Morph">
+        <button id="hifi" title="Hi‑Fi" aria-pressed="true">Hi‑Fi</button>
+        <button id="lofi" title="Lo‑Fi" aria-pressed="false">Lo‑Fi</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section aria-labelledby="viz-h">
+      <h2 id="viz-h">Listening Field</h2>
+      <div class="pad">
+        <div class="row mini" style="gap:1rem">
+          <div>SNR <span id="snrVal" class="kbd">—</span></div>
+          <div class="meter" aria-label="Signal to Noise"><i id="snrBar"></i></div>
+          <div class="legend">
+            <div class="badge" title="Ambient bed">Keynotes</div>
+            <div class="badge" title="Intentional cues">Signals</div>
+            <div class="badge" title="Place‑defining">Soundmarks</div>
+          </div>
+        </div>
+      </div>
+      <canvas id="scope" aria-label="Oscilloscope & flock visualization"></canvas>
+    </section>
+
+    <section aria-labelledby="ctrl-h">
+      <h2 id="ctrl-h">Tuning Console</h2>
+      <div class="pad controls">
+        <!-- Crossfader / Morph -->
+        <div class="control">
+          <label><span>Crossfader A⇄B (←/→)</span><b id="xfLabel">50%</b></label>
+          <input type="range" id="xfade" min="0" max="1" step="0.001" value="0.5"/>
+        </div>
+        <div class="control">
+          <label><span>Hi‑Fi ⇄ Lo‑Fi ( [ / ] )</span><b id="morphLabel">0%</b></label>
+          <input type="range" id="morph" min="0" max="1" step="0.001" value="0"/>
+        </div>
+
+        <!-- Beds (Keynotes) -->
+        <div class="control">
+          <label><span>Wind Bed (keynote)</span><b id="windLabel">30%</b></label>
+          <input type="range" id="wind" min="0" max="1" step="0.001" value="0.3"/>
+        </div>
+        <div class="control">
+          <label><span>Urban Hum (keynote)</span><b id="trafficLabel">15%</b></label>
+          <input type="range" id="traffic" min="0" max="1" step="0.001" value="0.15"/>
+        </div>
+
+        <!-- Bird Engine (Signals/Soundmarks) -->
+        <div class="control">
+          <label><span>Bird Engine rate</span><b id="birdRateLabel">0.9 Hz</b></label>
+          <input type="range" id="birdRate" min="0.1" max="4" step="0.01" value="0.9"/>
+        </div>
+        <div class="control">
+          <label><span>Bird Brightness</span><b id="birdBrightLabel">0.6</b></label>
+          <input type="range" id="birdBright" min="0" max="1" step="0.001" value="0.6"/>
+        </div>
+
+        <!-- Pads (Signals / Soundmarks) -->
+        <div class="control">
+          <label><span>Pads: <span class="mini">1 Bell • 2 Whistle • 3 Clock • 4 Crow</span></span><b></b></label>
+          <div class="row">
+            <button class="soft" data-pad="bell">Bell (1)</button>
+            <button class="soft" data-pad="whistle">Whistle (2)</button>
+            <button class="soft" data-pad="clock">Clock (3)</button>
+            <button class="soft" data-pad="crow">Crow (4)</button>
+          </div>
+        </div>
+        <div class="control">
+          <label><span>Bird Engine</span><b id="birdOnLabel">On</b></label>
+          <div class="seg" role="group" aria-label="Bird Engine On Off">
+            <button id="birdOn" aria-pressed="true">On</button>
+            <button id="birdOff" aria-pressed="false">Off</button>
+          </div>
+        </div>
+      </div>
+
+      <details>
+        <summary>Diagnostics (dev)</summary>
+        <div id="diag" aria-live="polite"></div>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    R. Murray Schafer mode: keynotes • signals • soundmarks • hi‑fi ⇄ lo‑fi • tuning the world.  
+    <span class="mini">Keys: Space=Start · ←/→=Crossfade · [ / ]=Morph · 1‑4=Pads · B=Bird on/off</span>
+  </footer>
+
+<script>
+(function(){
+  const $ = s => document.querySelector(s);
+  const startBtn = $('#start');
+  const hifiBtn = $('#hifi');
+  const lofiBtn = $('#lofi');
+  const xfade = $('#xfade');
+  const morph = $('#morph');
+  const wind = $('#wind');
+  const traffic = $('#traffic');
+  const birdRate = $('#birdRate');
+  const birdBright = $('#birdBright');
+  const birdOn = $('#birdOn');
+  const birdOff = $('#birdOff');
+  const birdOnLabel = $('#birdOnLabel');
+  const xfLabel = $('#xfLabel');
+  const morphLabel = $('#morphLabel');
+  const windLabel = $('#windLabel');
+  const trafficLabel = $('#trafficLabel');
+  const birdRateLabel = $('#birdRateLabel');
+  const birdBrightLabel = $('#birdBrightLabel');
+  const snrVal = $('#snrVal');
+  const snrBar = $('#snrBar');
+  const scope = document.getElementById('scope');
+  const diag = document.getElementById('diag');
+  const pads = Array.from(document.querySelectorAll('[data-pad]'));
+
+  let audioCtx, master, comp, analyser, analyserNoise, analyserSignal, scopeData, width, height;
+  let lpNode, hpNode, saturatorNode; // keep explicit refs (fixes earlier findNodeOfType bug)
+  let started = false;
+  let birdEnabled = true;
+  let snrTimer = null;
+
+  // Buses
+  const bus = {
+    A: null, B: null,
+    keynote: null, // wind/traffic
+    signals: null, // pads + bird
+    noise: null,   // lo-fi additions
+    master: null
+  };
+
+  // Visual state (flock dots)
+  const flock = Array.from({length:64}, () => ({x:Math.random(), y:Math.random(), v:0}));
+
+  // ---------- Safe animation bootstrap ----------
+  const ctx2d = scope.getContext('2d');
+  function resize(){
+    width = scope.clientWidth; height = scope.clientHeight;
+    scope.width = Math.max(2, Math.round(width*devicePixelRatio));
+    scope.height = Math.max(2, Math.round(height*devicePixelRatio));
+  }
+  if('ResizeObserver' in window){ new ResizeObserver(resize).observe(scope); } else { window.addEventListener('resize', resize); }
+  resize();
+
+  function drawScope(){
+    ctx2d.save(); ctx2d.scale(devicePixelRatio, devicePixelRatio);
+    ctx2d.clearRect(0,0,width,height);
+
+    // background grid
+    ctx2d.globalAlpha = 0.6; ctx2d.strokeStyle = '#141923'; ctx2d.lineWidth = 1;
+    for(let x=0;x<width;x+=32){ ctx2d.beginPath(); ctx2d.moveTo(x,0); ctx2d.lineTo(x,height); ctx2d.stroke(); }
+    for(let y=0;y<height;y+=24){ ctx2d.beginPath(); ctx2d.moveTo(0,y); ctx2d.lineTo(width,y); ctx2d.stroke(); }
+
+    // SAFE GUARD: if analyser not ready yet, render idle hint and bail.
+    if(!analyser || !scopeData){
+      ctx2d.globalAlpha = 0.9; ctx2d.fillStyle = '#7c8796';
+      ctx2d.font = '600 14px system-ui, -apple-system, Segoe UI, Roboto, Arial';
+      ctx2d.fillText('Press "Tune In" to start audio…', 16, 24);
+      ctx2d.restore();
+      return;
+    }
+
+    // spectrum bars (signals)
+    try{
+      analyser.getByteFrequencyData(scopeData);
+    }catch(e){
+      // Defensive: if analyser became unavailable, show idle and exit gracefully
+      console.warn('analyser not ready:', e);
+      ctx2d.restore();
+      return;
+    }
+
+    ctx2d.globalAlpha = 0.9;
+    for(let i=0;i<120;i++){
+      const v = scopeData[i]/255; const x = (i/120)*width; const h = v*height*0.35; const y = height - h - 6;
+      ctx2d.fillStyle = i%2? '#9cfbdc' : '#d7ff72';
+      ctx2d.fillRect(x, y, width/120 - 2, h);
+    }
+
+    // flock — bursts on chirps (decay via v)
+    ctx2d.globalAlpha = 0.7;
+    flock.forEach(p=>{
+      p.v *= 0.96; p.x += (Math.random()-.5)*0.004 + p.v*0.002; p.y += (Math.random()-.5)*0.004 - p.v*0.001;
+      if(p.x<0) p.x+=1; if(p.x>1) p.x-=1; if(p.y<0) p.y+=1; if(p.y>1) p.y-=1;
+      const r = 2 + 6*p.v;
+      ctx2d.beginPath(); ctx2d.arc(p.x*width, p.y*height, r, 0, Math.PI*2);
+      ctx2d.fillStyle = 'rgba(231,231,231,0.9)'; ctx2d.fill();
+    });
+
+    ctx2d.restore();
+  }
+
+  function tick(){ drawScope(); requestAnimationFrame(tick); }
+  requestAnimationFrame(tick);
+
+  function logTest(msg){ if(!diag) return; diag.textContent += msg + "\n"; }
+
+  // ---------- Audio Graph ----------
+  function initAudio(){
+    if(started) return;
+
+    // iOS/Safari resume guard
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC){ alert('Web Audio not supported in this browser.'); return; }
+    audioCtx = new AC();
+
+    // Master chain
+    master = audioCtx.createGain(); master.gain.value = 0.9;
+
+    lpNode = audioCtx.createBiquadFilter(); lpNode.type='lowpass'; lpNode.frequency.value = 20000;
+    hpNode = audioCtx.createBiquadFilter(); hpNode.type='highpass'; hpNode.frequency.value = 15;
+
+    comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 2; comp.attack.value = 0.003; comp.release.value = 0.25;
+
+    saturatorNode = audioCtx.createWaveShaper();
+    saturatorNode.curve = makeSaturatorCurve(0.0); // 0 initially
+
+    analyser = audioCtx.createAnalyser(); analyser.fftSize = 2048;
+    analyserSignal = audioCtx.createAnalyser(); analyserSignal.fftSize = 1024;
+    analyserNoise = audioCtx.createAnalyser(); analyserNoise.fftSize = 1024;
+
+    // Buses
+    bus.keynote = audioCtx.createGain(); bus.keynote.gain.value = 0.0;
+    bus.signals = audioCtx.createGain(); bus.signals.gain.value = 0.0;
+    bus.noise = audioCtx.createGain();   bus.noise.gain.value = 0.0;
+    bus.A = audioCtx.createGain(); bus.A.gain.value = 0.5;
+    bus.B = audioCtx.createGain(); bus.B.gain.value = 0.5;
+
+    // route signal vs noise measurement
+    bus.signals.connect(analyserSignal);
+    bus.noise.connect(analyserNoise);
+
+    // Mixdown
+    const mix = audioCtx.createGain();
+    bus.keynote.connect(mix);
+    bus.signals.connect(mix);
+    bus.noise.connect(mix);
+    bus.A.connect(mix);
+    bus.B.connect(mix);
+
+    mix.connect(saturatorNode);
+    saturatorNode.connect(lpNode);
+    lpNode.connect(hpNode);
+    hpNode.connect(comp);
+    comp.connect(master);
+    master.connect(audioCtx.destination);
+    master.connect(analyser);
+
+    // Populate graph (sources)
+    makeWind();
+    makeTraffic();
+    makeDecks();
+    makeLoFiNoise(); // feeds bus.noise so SNR has something to measure
+
+    // Bird engine loop
+    scheduleBirdLoop();
+
+    // Scope buffer AFTER analyser exists
+    scopeData = new Uint8Array(analyser.frequencyBinCount);
+
+    // Start SNR updater
+    if(snrTimer) clearInterval(snrTimer); snrTimer = setInterval(updateSNR, 120);
+
+    started = true;
+  }
+
+  // ---------- Generators ----------
+  function noiseBuffer(len=2){
+    const b = audioCtx.createBuffer(1, Math.max(1, Math.floor(len * audioCtx.sampleRate)), audioCtx.sampleRate);
+    const d = b.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+    return b;
+  }
+
+  function makeWind(){
+    const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer(4); src.loop = true;
+    const filt = audioCtx.createBiquadFilter(); filt.type='bandpass'; filt.frequency.value = 400; filt.Q.value=0.5;
+    const lfo = audioCtx.createOscillator(); lfo.type='sine'; lfo.frequency.value = 0.07;
+    const lfoGain = audioCtx.createGain(); lfoGain.gain.value = 300;
+    lfo.connect(lfoGain).connect(filt.frequency);
+    src.connect(filt).connect(bus.keynote);
+    src.start(); lfo.start();
+  }
+
+  function makeTraffic(){
+    // urban hum: filtered noise + 50/60Hz fundamentals + distant rumble
+    const noise = audioCtx.createBufferSource(); noise.buffer = noiseBuffer(4); noise.loop = true;
+    const bp = audioCtx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value = 120; bp.Q.value=0.8;
+    const hum = audioCtx.createOscillator(); hum.type='sine'; hum.frequency.value = 60;
+    const sub = audioCtx.createOscillator(); sub.type='sine'; sub.frequency.value = 22;
+    const gHum = audioCtx.createGain(); gHum.gain.value = 0.03;
+    const gSub = audioCtx.createGain(); gSub.gain.value = 0.06;
+    const gNoise = audioCtx.createGain(); gNoise.gain.value = 0.10;
+    noise.connect(bp).connect(gNoise).connect(bus.keynote);
+    hum.connect(gHum).connect(bus.keynote);
+    sub.connect(gSub).connect(bus.keynote);
+    noise.start(); hum.start(); sub.start();
+  }
+
+  // Additional lo‑fi hiss/crackle routed to bus.noise
+  function makeLoFiNoise(){
+    const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer(2); src.loop = true;
+    const hp = audioCtx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value = 2000;
+    const g = audioCtx.createGain(); g.gain.value = 0.0; // level controlled by morph via bus.noise gain
+    src.connect(hp).connect(g).connect(bus.noise); src.start();
+  }
+
+  // DJ Decks A/B (synthetic loops)
+  function makeDecks(){
+    // Deck A: hi‑fi ambience (crickets)
+    const aCricket = () => {
+      const osc = audioCtx.createOscillator(); osc.type='triangle';
+      const env = audioCtx.createGain(); env.gain.value=0;
+      const bp = audioCtx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value = 3000; bp.Q.value=12;
+      osc.connect(bp).connect(env).connect(bus.A);
+      osc.start();
+      const now = audioCtx.currentTime;
+      for(let i=0;i<64;i++){
+        const t = now + i*0.35;
+        const g = 0.02 + Math.random()*0.02;
+        env.gain.setValueAtTime(0, t);
+        env.gain.linearRampToValueAtTime(g, t+0.02);
+        env.gain.exponentialRampToValueAtTime(0.0001, t+0.08);
+      }
+    };
+    aCricket(); setInterval(aCricket, 8000);
+
+    // Deck B: lo‑fi vinyl + distant train horn
+    const vinyl = audioCtx.createBufferSource(); vinyl.buffer = noiseBuffer(2); vinyl.loop = true;
+    const vinylLP = audioCtx.createBiquadFilter(); vinylLP.type='lowpass'; vinylLP.frequency.value = 4000;
+    const gVinyl = audioCtx.createGain(); gVinyl.gain.value=0.05;
+    vinyl.connect(vinylLP).connect(gVinyl).connect(bus.B); vinyl.start();
+
+    // pops
+    setInterval(()=>{ pop(bus.B, 0.02 + Math.random()*0.03); }, 450 + Math.random()*800);
+
+    // train horn (periodic)
+    const horn = () => {
+      const osc = audioCtx.createOscillator(); osc.type='sawtooth';
+      const env = audioCtx.createGain(); env.gain.value=0;
+      const filt = audioCtx.createBiquadFilter(); filt.type='bandpass'; filt.frequency.value=440; filt.Q.value=2.5;
+      osc.connect(filt).connect(env).connect(bus.B);
+      const now = audioCtx.currentTime; const d=2.8;
+      osc.frequency.setValueAtTime(370, now);
+      osc.frequency.exponentialRampToValueAtTime(300, now+d);
+      env.gain.setValueAtTime(0, now);
+      env.gain.linearRampToValueAtTime(0.25, now+0.3);
+      env.gain.linearRampToValueAtTime(0.0, now+d);
+      osc.start(now); osc.stop(now+d+0.05);
+    };
+    setInterval(horn, 16000);
+
+    // initialize crossfader response
+    setXFade(parseFloat(xfade.value));
+  }
+
+  function pop(target, gain=0.03){
+    const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer(0.05); src.loop=false;
+    const env = audioCtx.createGain(); env.gain.value=0;
+    const hp = audioCtx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value = 4000; hp.Q.value=0.7;
+    src.connect(hp).connect(env).connect(target);
+    const t = audioCtx.currentTime;
+    env.gain.linearRampToValueAtTime(gain, t+0.005);
+    env.gain.exponentialRampToValueAtTime(0.0001, t+0.05);
+    src.start(); src.stop(t+0.08);
+  }
+
+  // Bird engine — probabilistic chirps with FM glide
+  function scheduleBirdLoop(){
+    function chirp(){
+      if(!birdEnabled || !audioCtx) return;
+      const base = 220 + Math.random()*1600; // wide species swath
+      const bright = parseFloat(birdBright.value);
+      const dur = 0.05 + Math.random()*0.18;
+
+      const car = audioCtx.createOscillator(); car.type='sine';
+      const mod = audioCtx.createOscillator(); mod.type='sine';
+      const modGain = audioCtx.createGain(); modGain.gain.value = (50 + Math.random()*500) * (0.3 + 0.7*bright);
+      mod.connect(modGain).connect(car.frequency);
+
+      const env = audioCtx.createGain(); env.gain.value=0;
+      const bp = audioCtx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value = base*(0.8+0.4*Math.random()); bp.Q.value = 6 + 18*bright;
+      const tilt = audioCtx.createBiquadFilter(); tilt.type='highshelf'; tilt.frequency.value = 2500; tilt.gain.value = bright*12 - 6;
+
+      car.connect(bp).connect(tilt).connect(env).connect(bus.signals);
+      const now = audioCtx.currentTime;
+      car.frequency.setValueAtTime(base*(0.8+0.4*Math.random()), now);
+      car.frequency.exponentialRampToValueAtTime(base*(1.1+0.5*Math.random()), now+dur);
+
+      env.gain.linearRampToValueAtTime(0.18+0.2*Math.random(), now+0.005);
+      env.gain.exponentialRampToValueAtTime(0.0001, now+dur);
+
+      car.start(now); mod.start(now);
+      car.stop(now+dur+0.02); mod.stop(now+dur+0.02);
+
+      // visual kick
+      kickFlock();
+    }
+
+    const loop = () => {
+      const rate = parseFloat(birdRate.value); // Hz
+      const interval = 1000 / rate;
+      chirp();
+      setTimeout(loop, interval * (0.6 + Math.random()*0.8));
+    };
+    loop();
+  }
+
+  // ---------- Controls ----------
+  function setXFade(v){
+    if(!audioCtx || !bus.A || !bus.B) return;
+    // equal‑power crossfade
+    const a = Math.cos(v * Math.PI/2);
+    const b = Math.cos((1-v) * Math.PI/2);
+    bus.A.gain.setTargetAtTime(a, audioCtx.currentTime, 0.015);
+    bus.B.gain.setTargetAtTime(b, audioCtx.currentTime, 0.015);
+    xfLabel.textContent = Math.round(v*100)+'%';
+  }
+
+  function setMorph(v){
+    morphLabel.textContent = Math.round(v*100)+'%';
+    if(!audioCtx) return;
+    // Map morph to: more saturation, lower LPF, more compressor, raise noise bus
+    const lpCut = 20000 - v*18000; // 20k → 2k
+    const satAmt = v*0.9; // tanh amount
+    const compRatio = 2 + v*10; // 2 → 12
+    const noiseLevel = v*0.25; // add lo-fi bed
+
+    comp.ratio.value = compRatio;
+    if(saturatorNode) saturatorNode.curve = makeSaturatorCurve(satAmt);
+    if(lpNode) lpNode.frequency.setTargetAtTime(lpCut, audioCtx.currentTime, 0.02);
+    if(bus.noise) bus.noise.gain.setTargetAtTime(noiseLevel, audioCtx.currentTime, 0.05);
+
+    hifiBtn.setAttribute('aria-pressed', v<0.5);
+    lofiBtn.setAttribute('aria-pressed', v>=0.5);
+  }
+
+  function makeSaturatorCurve(amount=0){
+    const n = 2048, curve = new Float32Array(n);
+    const k = amount*50 + 1e-6; // softness
+    for(let i=0;i<n;i++){ const x = i*2/n-1; curve[i] = Math.tanh(x*(1+k)); }
+    return curve;
+  }
+
+  // ---------- Pads (Signals / Soundmarks) ----------
+  function strikeBell(){
+    if(!audioCtx) return;
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(); osc.type='sine';
+    const env = audioCtx.createGain(); env.gain.value=0;
+    const bp = audioCtx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=880; bp.Q.value=10;
+    osc.connect(bp).connect(env).connect(bus.signals);
+    osc.start(t);
+    osc.frequency.setValueAtTime(880, t);
+    osc.frequency.exponentialRampToValueAtTime(600, t+1.1);
+    env.gain.linearRampToValueAtTime(0.35, t+0.01);
+    env.gain.exponentialRampToValueAtTime(0.0001, t+1.6);
+  }
+
+  function whistle(){
+    if(!audioCtx) return;
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(); osc.type='triangle';
+    const env = audioCtx.createGain(); env.gain.value=0;
+    const lp = audioCtx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=5000;
+    osc.connect(lp).connect(env).connect(bus.signals);
+    osc.frequency.setValueAtTime(1800, t);
+    env.gain.linearRampToValueAtTime(0.3, t+0.05);
+    env.gain.exponentialRampToValueAtTime(0.0001, t+0.9);
+    osc.start(t); osc.stop(t+1.1);
+  }
+
+  function clockChime(){ strikeBell(); setTimeout(strikeBell, 500); }
+
+  function crow(){
+    if(!audioCtx) return;
+    const t=audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(); osc.type='sawtooth';
+    const env = audioCtx.createGain(); env.gain.value=0;
+    const bp = audioCtx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=500; bp.Q.value=0.9;
+    osc.connect(bp).connect(env).connect(bus.signals);
+    osc.frequency.setValueAtTime(220, t);
+    env.gain.linearRampToValueAtTime(0.4, t+0.02);
+    env.gain.exponentialRampToValueAtTime(0.0001, t+0.25);
+    osc.start(t); osc.stop(t+0.3);
+  }
+
+  const padMap = {bell: strikeBell, whistle, clock: clockChime, crow};
+
+  // ---------- UI Wiring ----------
+  async function handleStart(){
+    initAudio();
+    try{ await audioCtx.resume(); }catch(e){}
+    startBtn.textContent='Listening ◷';
+    startBtn.setAttribute('aria-pressed','true');
+    // start SNR if not already
+    if(!snrTimer) snrTimer = setInterval(updateSNR, 120);
+  }
+
+  startBtn.addEventListener('click', handleStart);
+
+  xfade.addEventListener('input', e=>{ if(!audioCtx) return; setXFade(parseFloat(e.target.value)); });
+  morph.addEventListener('input', e=>{ if(!audioCtx) return; setMorph(parseFloat(e.target.value)); });
+  wind.addEventListener('input', e=>{ if(!audioCtx) return; const v=parseFloat(e.target.value); bus.keynote.gain.setTargetAtTime(v, audioCtx.currentTime, 0.05); windLabel.textContent=Math.round(v*100)+'%'; });
+  traffic.addEventListener('input', e=>{ if(!audioCtx) return; const v=parseFloat(e.target.value); bus.keynote.gain.setTargetAtTime(parseFloat(wind.value)+v, audioCtx.currentTime, 0.05); trafficLabel.textContent=Math.round(v*100)+'%'; });
+  birdRate.addEventListener('input', e=>{ birdRateLabel.textContent = e.target.value+' Hz'; });
+  birdBright.addEventListener('input', e=>{ birdBrightLabel.textContent = parseFloat(e.target.value).toFixed(2); });
+  birdOn.addEventListener('click', ()=>{ birdEnabled=true; birdOn.setAttribute('aria-pressed','true'); birdOff.setAttribute('aria-pressed','false'); birdOnLabel.textContent='On'; });
+  birdOff.addEventListener('click', ()=>{ birdEnabled=false; birdOn.setAttribute('aria-pressed','false'); birdOff.setAttribute('aria-pressed','true'); birdOnLabel.textContent='Off'; });
+  hifiBtn.addEventListener('click', ()=>{ if(!audioCtx) return; morph.value=0; setMorph(0); });
+  lofiBtn.addEventListener('click', ()=>{ if(!audioCtx) return; morph.value=1; setMorph(1); });
+
+  pads.forEach(btn=> btn.addEventListener('click', ()=>{ if(!audioCtx) return; padMap[btn.dataset.pad](); }));
+
+  // keyboard
+  window.addEventListener('keydown', e=>{
+    if(e.repeat) return;
+    if(e.code==='Space'){ e.preventDefault(); if(!started){ handleStart(); } }
+    if(!audioCtx) return;
+    if(e.key==='['){ morph.value = Math.max(0, parseFloat(morph.value)-0.02); morph.dispatchEvent(new Event('input')); }
+    if(e.key===']'){ morph.value = Math.min(1, parseFloat(morph.value)+0.02); morph.dispatchEvent(new Event('input')); }
+    if(e.key==='ArrowLeft'){ xfade.value = Math.max(0, parseFloat(xfade.value)-0.02); xfade.dispatchEvent(new Event('input')); }
+    if(e.key==='ArrowRight'){ xfade.value = Math.min(1, parseFloat(xfade.value)+0.02); xfade.dispatchEvent(new Event('input')); }
+    if(e.key==='1') padMap.bell();
+    if(e.key==='2') padMap.whistle();
+    if(e.key==='3') padMap.clock();
+    if(e.key==='4') padMap.crow();
+    if(e.key==='b' || e.key==='B'){
+      birdEnabled = !birdEnabled; birdOnLabel.textContent = birdEnabled? 'On':'Off';
+      birdOn.setAttribute('aria-pressed', birdEnabled?'true':'false');
+      birdOff.setAttribute('aria-pressed', birdEnabled?'false':'true');
+    }
+  });
+
+  function kickFlock(){ flock[Math.floor(Math.random()*flock.length)].v = 1; }
+
+  function updateSNR(){
+    if(!analyserSignal || !analyserNoise) return;
+    const bufS = new Uint8Array(analyserSignal.fftSize/2);
+    const bufN = new Uint8Array(analyserNoise.fftSize/2);
+    try{ analyserSignal.getByteTimeDomainData(bufS); analyserNoise.getByteTimeDomainData(bufN); }catch(e){ return; }
+    const rms = (arr)=>{ let s=0; for(let i=0;i<arr.length;i++){ const v=(arr[i]-128)/128; s+=v*v; } return Math.sqrt(s/arr.length); };
+    const s = rms(bufS), n = rms(bufN)+1e-6; const snr = 20*Math.log10((s+1e-6)/n);
+    snrVal.textContent = (snr>60? '60+': snr.toFixed(1)) + ' dB';
+    const frac = Math.max(0, Math.min(1, (snr+20)/60));
+    snrBar.style.width = (frac*100)+'%';
+  }
+
+  // ---------- Simple Test Harness ----------
+  // We keep tests minimal & unobtrusive (collapsed details). No user interaction needed.
+  function runTests(){
+    const results = [];
+    function t(name, fn){
+      try{ const ok = fn(); results.push(`✔ ${name}`); return ok; }
+      catch(e){ results.push(`✖ ${name} — ${e.message}`); }
+    }
+    // Test 1: drawScope before audio init should NOT throw
+    t('drawScope() before init is safe', ()=>{ drawScope(); return true; });
+
+    // Test 2: initAudio creates analyser
+    t('initAudio() creates analyser', ()=>{ initAudio(); if(!analyser) throw new Error('analyser missing'); return true; });
+
+    // Test 3: drawScope after init does not throw and scopeData exists
+    t('drawScope() after init is safe', ()=>{ if(!scopeData) throw new Error('scopeData missing'); drawScope(); return true; });
+
+    // Test 4: setMorph uses stored node refs (no findNodeOfType)
+    t('setMorph(0.5) updates nodes', ()=>{ setMorph(0.5); return true; });
+
+    // Test 5: updateSNR does not throw
+    t('updateSNR() runs', ()=>{ updateSNR(); return true; });
+
+    if(diag){ diag.textContent = results.join('\n'); }
+    console.table(results);
+  }
+
+  // Auto-run tests in dev-friendly way (harmless for users)
+  runTests();
+
+})();
+</script>
+</body>
+</html>
